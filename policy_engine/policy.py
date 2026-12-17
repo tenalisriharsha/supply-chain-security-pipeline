@@ -42,6 +42,7 @@ def load_policy(path: Union[str, Path]) -> PolicyConfig:
         max_severity=max_severity,
         fail_on_secrets=bool(raw.get("fail_on_secrets", True)),
         denied_licenses=list(raw.get("denied_licenses", [])),
+        exempt_os_package_licenses=bool(raw.get("exempt_os_package_licenses", False)),
         ignore_cves=list(raw.get("ignore_cves", [])),
     )
 
@@ -84,6 +85,8 @@ def evaluate_licenses(
     if not denied:
         return violations
     for component in components:
+        if config.exempt_os_package_licenses and component.is_os_package:
+            continue
         for license_id in component.licenses:
             normalized = license_id.upper()
             base = _SPDX_VERSION_SUFFIX_RE.sub("", normalized)

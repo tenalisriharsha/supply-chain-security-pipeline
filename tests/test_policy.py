@@ -130,6 +130,55 @@ def test_evaluate_licenses_does_not_cross_match_unrelated_license_versions():
     assert evaluate_licenses(components, config) == []
 
 
+def test_evaluate_licenses_can_exempt_os_packages_but_still_flags_app_dependencies():
+    """The base image's OS packages (Debian coreutils, bash and so on) are
+    GPL-3.0 by nature and cannot be replaced by the project, so the policy can
+    exempt them. The exemption is by package ecosystem (the purl type), so a
+    GPL-3.0 Python dependency the project chose is still flagged.
+    """
+    config = PolicyConfig(denied_licenses=["GPL-3.0"], exempt_os_package_licenses=True)
+    components = [
+        SbomComponent(
+            name="coreutils", version="9.7-3", licenses=["GPL-3.0-or-later"],
+            purl="pkg:deb/debian/coreutils@9.7-3?arch=amd64&distro=debian-13",
+        ),
+        SbomComponent(
+            name="musl-utils", version="1.2.5", licenses=["GPL-3.0-only"],
+            purl="pkg:apk/alpine/musl-utils@1.2.5?arch=x86_64",
+        ),
+        SbomComponent(
+            name="copyleft-lib", version="9.9.9", licenses=["GPL-3.0-only"],
+            purl="pkg:pypi/copyleft-lib@9.9.9",
+        ),
+        SbomComponent(name="no-purl-lib", version="1.0", licenses=["GPL-3.0"]),
+    ]
+
+    violations = evaluate_licenses(components, config)
+
+    assert sorted(v.message.split("@")[0] for v in violations) == ["copyleft-lib", "no-purl-lib"]
+
+
+def test_evaluate_licenses_flags_os_packages_unless_exempted():
+    """Without the exemption an OS package is judged like any other component,
+    so existing policies keep their behaviour."""
+    components = [
+        SbomComponent(
+            name="coreutils", version="9.7-3", licenses=["GPL-3.0-or-later"],
+            purl="pkg:deb/debian/coreutils@9.7-3",
+        )
+    ]
+
+    assert len(evaluate_licenses(components, PolicyConfig(denied_licenses=["GPL-3.0"]))) == 1
+
+
+def test_load_policy_reads_os_package_exemption(tmp_path):
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("denied_licenses: [GPL-3.0]\nexempt_os_package_licenses: true\n")
+
+    assert load_policy(policy).exempt_os_package_licenses is True
+    assert load_policy(FIXTURES / "policy-default.yaml").exempt_os_package_licenses is False
+
+
 def test_evaluate_secrets_flags_each_finding_when_enabled():
     config = PolicyConfig(fail_on_secrets=True)
     findings = [SecretFinding(file="a.py", rule_id="aws-key", line=3)]

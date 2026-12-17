@@ -7,6 +7,9 @@ from typing import List, Optional
 
 SEVERITY_ORDER = ["UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
+# Package URL types for OS package managers (deb, apk, rpm and Arch's alpm).
+OS_PACKAGE_PURL_PREFIXES = ("pkg:deb/", "pkg:apk/", "pkg:rpm/", "pkg:alpm/")
+
 
 def severity_rank(severity: str) -> int:
     """Return the ordinal rank of a severity, unknown severities rank lowest."""
@@ -31,6 +34,16 @@ class SbomComponent:
     name: str
     version: Optional[str] = None
     licenses: List[str] = field(default_factory=list)
+    purl: Optional[str] = None
+
+    @property
+    def is_os_package(self) -> bool:
+        """True for a package installed by the operating system's package
+        manager (Debian, Alpine, RPM-based), judged by the purl type. A
+        component with no purl is never treated as an OS package."""
+        if not self.purl:
+            return False
+        return self.purl.lower().startswith(OS_PACKAGE_PURL_PREFIXES)
 
 
 @dataclass
@@ -46,6 +59,7 @@ class PolicyConfig:
     max_severity: str = "HIGH"
     fail_on_secrets: bool = True
     denied_licenses: List[str] = field(default_factory=list)
+    exempt_os_package_licenses: bool = False
     ignore_cves: List[str] = field(default_factory=list)
 
 
