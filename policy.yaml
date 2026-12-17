@@ -13,5 +13,12 @@ denied_licenses:
   - GPL-3.0
   - AGPL-3.0
 
+# Do not apply denied_licenses to operating system packages from the base
+# image (Debian, Alpine and RPM packages, found by their package URL). Tools
+# like bash and coreutils are GPL-3.0 and cannot be swapped out by the
+# project. Application dependencies, for example Python packages, are still
+# checked.
+exempt_os_package_licenses: true
+
 # CVEs that are known false positives or accepted risks, by ID.
 ignore_cves: []

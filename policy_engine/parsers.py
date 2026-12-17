@@ -67,6 +67,7 @@ def parse_syft_sbom(data: Dict[str, Any]) -> List[SbomComponent]:
                 name=component.get("name", "unknown"),
                 version=component.get("version"),
                 licenses=licenses,
+                purl=component.get("purl"),
             )
         )
     return components

@@ -94,6 +94,91 @@ def test_evaluate_licenses_noop_when_denylist_empty():
     assert evaluate_licenses(components, config) == []
 
 
+def test_evaluate_licenses_flags_real_world_spdx_gpl_suffixes():
+    """Real-world scanners (e.g. Syft) report GPL/AGPL licenses using the
+    current SPDX identifiers, which carry a "-only" or "-or-later" suffix
+    (the bare "GPL-3.0" id is deprecated in the SPDX license list and almost
+    never appears in actual SBOM output). A denylist entry of "GPL-3.0" must
+    still catch these real identifiers, not just the deprecated bare form.
+    """
+    config = PolicyConfig(denied_licenses=["GPL-3.0", "AGPL-3.0"])
+    components = [
+        SbomComponent(name="bash", version="5.2.15", licenses=["GPL-3.0-only"]),
+        SbomComponent(name="coreutils", version="9.4", licenses=["GPL-3.0-or-later"]),
+        SbomComponent(name="some-agpl-lib", version="1.0", licenses=["AGPL-3.0-or-later"]),
+        SbomComponent(name="ok-lib", version="1.0", licenses=["MIT"]),
+    ]
+
+    violations = evaluate_licenses(components, config)
+
+    flagged_names = {v.message.split("@")[0] for v in violations}
+    assert flagged_names == {"bash", "coreutils", "some-agpl-lib"}
+
+
+def test_evaluate_licenses_does_not_cross_match_unrelated_license_versions():
+    """Suffix-aware matching must not become so loose that it conflates
+    different SPDX license families/versions. GPL-2.0-only and LGPL-3.0-only
+    are different licenses from GPL-3.0 and must not be flagged by a
+    "GPL-3.0" denylist entry.
+    """
+    config = PolicyConfig(denied_licenses=["GPL-3.0"])
+    components = [
+        SbomComponent(name="old-gpl-lib", version="1.0", licenses=["GPL-2.0-only"]),
+        SbomComponent(name="lesser-gpl-lib", version="1.0", licenses=["LGPL-3.0-only"]),
+    ]
+
+    assert evaluate_licenses(components, config) == []
+
+
+def test_evaluate_licenses_can_exempt_os_packages_but_still_flags_app_dependencies():
+    """The base image's OS packages (Debian coreutils, bash and so on) are
+    GPL-3.0 by nature and cannot be replaced by the project, so the policy can
+    exempt them. The exemption is by package ecosystem (the purl type), so a
+    GPL-3.0 Python dependency the project chose is still flagged.
+    """
+    config = PolicyConfig(denied_licenses=["GPL-3.0"], exempt_os_package_licenses=True)
+    components = [
+        SbomComponent(
+            name="coreutils", version="9.7-3", licenses=["GPL-3.0-or-later"],
+            purl="pkg:deb/debian/coreutils@9.7-3?arch=amd64&distro=debian-13",
+        ),
+        SbomComponent(
+            name="musl-utils", version="1.2.5", licenses=["GPL-3.0-only"],
+            purl="pkg:apk/alpine/musl-utils@1.2.5?arch=x86_64",
+        ),
+        SbomComponent(
+            name="copyleft-lib", version="9.9.9", licenses=["GPL-3.0-only"],
+            purl="pkg:pypi/copyleft-lib@9.9.9",
+        ),
+        SbomComponent(name="no-purl-lib", version="1.0", licenses=["GPL-3.0"]),
+    ]
+
+    violations = evaluate_licenses(components, config)
+
+    assert sorted(v.message.split("@")[0] for v in violations) == ["copyleft-lib", "no-purl-lib"]
+
+
+def test_evaluate_licenses_flags_os_packages_unless_exempted():
+    """Without the exemption an OS package is judged like any other component,
+    so existing policies keep their behaviour."""
+    components = [
+        SbomComponent(
+            name="coreutils", version="9.7-3", licenses=["GPL-3.0-or-later"],
+            purl="pkg:deb/debian/coreutils@9.7-3",
+        )
+    ]
+
+    assert len(evaluate_licenses(components, PolicyConfig(denied_licenses=["GPL-3.0"]))) == 1
+
+
+def test_load_policy_reads_os_package_exemption(tmp_path):
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("denied_licenses: [GPL-3.0]\nexempt_os_package_licenses: true\n")
+
+    assert load_policy(policy).exempt_os_package_licenses is True
+    assert load_policy(FIXTURES / "policy-default.yaml").exempt_os_package_licenses is False
+
+
 def test_evaluate_secrets_flags_each_finding_when_enabled():
     config = PolicyConfig(fail_on_secrets=True)
     findings = [SecretFinding(file="a.py", rule_id="aws-key", line=3)]

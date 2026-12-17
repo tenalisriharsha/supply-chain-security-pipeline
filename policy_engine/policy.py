@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import List, Union
 
@@ -41,6 +42,7 @@ def load_policy(path: Union[str, Path]) -> PolicyConfig:
         max_severity=max_severity,
         fail_on_secrets=bool(raw.get("fail_on_secrets", True)),
         denied_licenses=list(raw.get("denied_licenses", [])),
+        exempt_os_package_licenses=bool(raw.get("exempt_os_package_licenses", False)),
         ignore_cves=list(raw.get("ignore_cves", [])),
     )
 
@@ -67,6 +69,14 @@ def evaluate_vulnerabilities(
     return violations
 
 
+# Real-world SPDX identifiers for GPL/AGPL/LGPL-family licenses carry a
+# "-only" or "-or-later" suffix (e.g. "GPL-3.0-only"); the bare id (e.g.
+# "GPL-3.0") is deprecated in the SPDX license list and rarely appears in
+# scanner output. Strip the suffix before comparing so a denylist entry of
+# the bare id still matches the real-world identifiers.
+_SPDX_VERSION_SUFFIX_RE = re.compile(r"-(?:ONLY|OR-LATER)$")
+
+
 def evaluate_licenses(
     components: List[SbomComponent], config: PolicyConfig
 ) -> List[PolicyViolation]:
@@ -75,8 +85,12 @@ def evaluate_licenses(
     if not denied:
         return violations
     for component in components:
+        if config.exempt_os_package_licenses and component.is_os_package:
+            continue
         for license_id in component.licenses:
-            if license_id.upper() in denied:
+            normalized = license_id.upper()
+            base = _SPDX_VERSION_SUFFIX_RE.sub("", normalized)
+            if normalized in denied or base in denied:
                 violations.append(
                     PolicyViolation(
                         category="license",

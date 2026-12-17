@@ -44,6 +44,26 @@ def test_parse_syft_sbom_extracts_components_and_licenses():
     assert flask.licenses == ["BSD-3-Clause"]
 
 
+def test_parse_syft_sbom_keeps_the_package_url():
+    data = {
+        "components": [
+            {
+                "type": "library",
+                "name": "coreutils",
+                "version": "9.7-3",
+                "purl": "pkg:deb/debian/coreutils@9.7-3?arch=amd64",
+                "licenses": [{"license": {"id": "GPL-3.0-or-later"}}],
+            },
+            {"type": "library", "name": "flask", "version": "3.0.0"},
+        ]
+    }
+
+    components = parse_syft_sbom(data)
+
+    assert components[0].purl == "pkg:deb/debian/coreutils@9.7-3?arch=amd64"
+    assert components[1].purl is None
+
+
 def test_parse_syft_sbom_handles_missing_components():
     assert parse_syft_sbom({}) == []
 

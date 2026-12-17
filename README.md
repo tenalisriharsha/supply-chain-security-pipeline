@@ -131,8 +131,16 @@ fail_on_secrets: true    # fail if gitleaks finds anything
 denied_licenses:         # fail if any SBOM component uses one of these
   - GPL-3.0
   - AGPL-3.0
+exempt_os_package_licenses: true   # denied_licenses skips base-image OS packages
 ignore_cves: []          # known false positives / accepted risk, by CVE ID
 ```
+
+`exempt_os_package_licenses` (default `false`) leaves operating system packages
+out of the `denied_licenses` check. They are recognised by their package URL
+(`pkg:deb/`, `pkg:apk/`, `pkg:rpm/`, `pkg:alpm/`) in Syft's SBOM. A Debian base
+image ships GPL-3.0 tools such as bash and coreutils that the project cannot
+swap out, while application dependencies (for example `pkg:pypi/...`) are still
+checked against the denylist.
 
 Point `--policy` at any file with this shape — `policy-engine check` takes
 the path as an argument, so CI jobs, local runs, and other repositories can
@@ -143,7 +151,7 @@ each use their own policy without touching the code.
 | Violation | Cause | How to resolve |
 |---|---|---|
 | `[vulnerability] CVE-... is <SEV> (exceeds max_severity=...)` | Trivy found a package at or above the configured severity | Upgrade the affected package; if there's genuinely no fix and the risk is accepted, add the CVE ID to `ignore_cves` with a comment explaining why |
-| `[license] <component> uses denied license <LICENSE>` | Syft's SBOM lists a component under a license in `denied_licenses` | Replace the dependency, vendor an alternative, or remove the license from the denylist if it's acceptable for this project |
+| `[license] <component> uses denied license <LICENSE>` | Syft's SBOM lists a component under a license in `denied_licenses` | Replace the dependency, vendor an alternative, or remove the license from the denylist if it's acceptable for this project. OS packages from the base image are skipped when `exempt_os_package_licenses` is `true` |
 | `[secret] potential secret (<rule>) found in <path>:<line>` | gitleaks matched a credential pattern in the scanned source | Revoke the credential immediately if it's real, then remove it from history; `fail_on_secrets` has no per-finding override by design — a leaked secret always fails the build |
 
 ### Unfixed vulnerabilities don't gate the build
