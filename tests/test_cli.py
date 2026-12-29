@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -268,6 +269,58 @@ def test_check_with_typo_max_severity_errors_cleanly_instead_of_silently_failing
     assert "Traceback" not in result.stderr
     assert "RESULT:" not in result.stdout
     assert "HIGHH" in result.stderr
+
+
+def test_check_rejects_empty_scan_and_sbom_reports(tmp_path):
+    """An empty JSON object (`{}`) isn't a Trivy or Syft report at all -- it
+    must not be silently treated as "zero vulnerabilities, zero components"
+    and pass policy as clean.
+    """
+    empty_json = tmp_path / "empty.json"
+    empty_json.write_text("{}", encoding="utf-8")
+
+    result = _run_cli(
+        [
+            "--policy",
+            str(FIXTURES / "policy-default.yaml"),
+            "--scan",
+            str(empty_json),
+            "--sbom",
+            str(empty_json),
+            "--secrets",
+            str(FIXTURES / "gitleaks-clean.json"),
+        ]
+    )
+
+    assert result.returncode != 0
+    assert "Traceback" not in result.stderr
+    assert "RESULT: PASS" not in result.stdout
+
+
+def test_check_rejects_failed_scan_report(tmp_path):
+    """A scanner error payload (e.g. a Trivy invocation that failed and wrote
+    `{"error": "scan failed"}` instead of a real report) is a JSON object but
+    not a Trivy report -- it must not pass policy as clean.
+    """
+    failed_json = tmp_path / "failed.json"
+    failed_json.write_text(json.dumps({"error": "scan failed"}), encoding="utf-8")
+
+    result = _run_cli(
+        [
+            "--policy",
+            str(FIXTURES / "policy-default.yaml"),
+            "--scan",
+            str(failed_json),
+            "--sbom",
+            str(FIXTURES / "syft-sbom-clean.json"),
+            "--secrets",
+            str(FIXTURES / "gitleaks-clean.json"),
+        ]
+    )
+
+    assert result.returncode != 0
+    assert "Traceback" not in result.stderr
+    assert "RESULT: PASS" not in result.stdout
 
 
 def test_check_with_lenient_policy_passes_despite_findings(capsys):
