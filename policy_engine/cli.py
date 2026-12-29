@@ -26,6 +26,13 @@ def _load_json(path: Optional[str]):
         raise PolicyEngineError(f"{path} is not valid JSON: {exc}") from exc
 
 
+def _load_report(path: Optional[str], label: str):
+    data = _load_json(path)
+    if isinstance(data, dict) and not data:
+        raise PolicyEngineError(f"{path} is empty; it does not look like a {label} report")
+    return data
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="policy-engine",
@@ -46,11 +53,11 @@ def run_check(args: argparse.Namespace) -> int:
 
     vulnerabilities: List[Vulnerability] = []
     if args.scan:
-        vulnerabilities = parse_trivy_results(_load_json(args.scan))
+        vulnerabilities = parse_trivy_results(_load_report(args.scan, "Trivy"))
 
     components: List[SbomComponent] = []
     if args.sbom:
-        components = parse_syft_sbom(_load_json(args.sbom))
+        components = parse_syft_sbom(_load_report(args.sbom, "Syft SBOM"))
 
     secrets: List[SecretFinding] = []
     if args.secrets:

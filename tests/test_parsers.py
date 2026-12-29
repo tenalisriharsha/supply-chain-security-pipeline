@@ -1,6 +1,9 @@
 import json
 from pathlib import Path
 
+import pytest
+
+from policy_engine.errors import PolicyEngineError
 from policy_engine.parsers import (
     parse_gitleaks_findings,
     parse_syft_sbom,
@@ -32,6 +35,16 @@ def test_parse_trivy_results_extracts_all_vulnerabilities():
 def test_parse_trivy_results_handles_empty_results():
     assert parse_trivy_results({"Results": []}) == []
     assert parse_trivy_results({}) == []
+
+
+def test_parse_trivy_results_rejects_report_without_results_key():
+    """A scanner error payload like `{"error": "scan failed"}` is a JSON
+    object but not a Trivy report -- a real Trivy report always carries a
+    `Results` key, even when it found nothing. Silently treating it as "zero
+    vulnerabilities" would let a failed scan pass policy as clean.
+    """
+    with pytest.raises(PolicyEngineError):
+        parse_trivy_results({"error": "scan failed"})
 
 
 def test_parse_syft_sbom_extracts_components_and_licenses():
@@ -88,6 +101,16 @@ def test_parse_syft_sbom_extracts_spdx_expression_licenses():
     # The existing `license` object form must keep working unchanged.
     flask = next(c for c in components if c.name == "flask")
     assert flask.licenses == ["BSD-3-Clause"]
+
+
+def test_parse_syft_sbom_rejects_report_without_components_key():
+    """A scanner error payload like `{"error": "scan failed"}` is a JSON
+    object but not a Syft SBOM -- a real Syft SBOM always carries a
+    `components` key, even when it found nothing. Silently treating it as
+    "zero components" would let a failed scan pass policy as clean.
+    """
+    with pytest.raises(PolicyEngineError):
+        parse_syft_sbom({"error": "scan failed"})
 
 
 def test_parse_gitleaks_findings_extracts_records():

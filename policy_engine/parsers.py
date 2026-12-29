@@ -29,6 +29,11 @@ def parse_trivy_results(data: Dict[str, Any]) -> List[Vulnerability]:
         raise PolicyEngineError(
             f"trivy scan report must be a JSON object, not a {type(data).__name__}"
         )
+    if data and "Results" not in data:
+        raise PolicyEngineError(
+            "trivy scan report is missing the 'Results' field; "
+            "it does not look like a Trivy JSON report"
+        )
     vulnerabilities: List[Vulnerability] = []
     for result in data.get("Results") or []:
         for vuln in result.get("Vulnerabilities") or []:
@@ -49,6 +54,11 @@ def parse_syft_sbom(data: Dict[str, Any]) -> List[SbomComponent]:
     if not isinstance(data, dict):
         raise PolicyEngineError(
             f"syft SBOM report must be a JSON object, not a {type(data).__name__}"
+        )
+    if data and "components" not in data:
+        raise PolicyEngineError(
+            "syft SBOM report is missing the 'components' field; "
+            "it does not look like a Syft SBOM"
         )
     components: List[SbomComponent] = []
     for component in data.get("components") or []:
